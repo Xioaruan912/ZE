@@ -48,6 +48,25 @@ test('invalid numbers and unconfigured collections cannot write route tags',asyn
  await assert.rejects(api.setOrder(item,'UNKNOWN','2'),/分类/);assert.equal(item.saves,0);assert.deepEqual(item.getTags(),[]);
 });
 
+test('a freshly created collection can edit order and position without a preset, with isolation from other collections',async()=>{
+ const api=load(),item=paper(['阅读顺序-02访问控制-03-奠基-KPABE2006']),env=ui(item);
+ env.win.collection='NEWCOL01';
+ await startUI(api,env);
+ assert.equal(env.button().disabled,false);
+ const edit=name=>controls(env.definitions.find(c=>c.dataKey===name).renderCell(0,'',{},false,env.doc)).input;
+ const order=edit('order'); assert.equal(order.hidden,false);
+ order.value='9'; await order.handlers.keydown(event('Enter'));
+ const position=edit('position'); position.value='阅读入口'; await position.handlers.keydown(event('Enter'));
+ assert.equal(api.display(item.getTags(),'NEWCOL01').order,'09');
+ assert.equal(api.display(item.getTags(),'NEWCOL01').position,'阅读入口');
+ assert.equal(api.display(item.getTags(),'NEWCOL02').order,'');
+ assert.equal(api.display(item.getTags(),'BJED65AU').order,'03');
+ await api.setOrder(item,'NEWCOL01','');
+ assert.equal(api.display(item.getTags(),'NEWCOL01').order,'');
+ assert.equal(api.display(item.getTags(),'NEWCOL01').position,'阅读入口');
+ await api.stop();
+});
+
 test('failed order saves restore every original route tag and tag type',async()=>{
  const original=[{tag:'阅读顺序-02访问控制-03-奠基-KPABE2006',type:1},{tag:'原有标签',type:0}];
  const api=load(),item=paper(original,async()=>{throw Error('read only');});

@@ -19,6 +19,20 @@ test('route jump selects the target collection and same item without writing or 
  const api=load(),e=env();await api.start(e.Zotero);await api.jumpRoute(e.paper,'J74UBEJE',e.win);
  assert.deepEqual(e.calls,[['collection',3],['item',42],['tab','zotero-pane']]);await api.stop();
 });
+
+test('routes resolve newly created collections by key and use their current names after a rename',async()=>{
+ const api=load(),e=env(),key='NEWCOL01';
+ e.collections.set(key,{id:4,key,libraryID:1,name:'新分类'});
+ e.paper.getTags=()=>[{tag:'阅读顺序-02访问控制-10-进阶-A'},{tag:'阅读顺序-分类NEWCOL01-07-自定-A'},{tag:'阅读定位-分类NEWCOL01-新方向'}];
+ e.paper.getCollections=()=>[2,4];
+ await api.start(e.Zotero);
+ e.collections.get(key).name='新名称';
+ const route=api.routes(e.paper).find(row=>row.collectionKey===key);
+ assert.equal(route?.order,'07'); assert.equal(route?.position,'新方向');
+ await api.jumpRoute(e.paper,key,e.win);
+ assert.deepEqual(e.calls,[['collection',4],['item',42],['tab','zotero-pane']]);
+ await api.stop();
+});
 test('stale tags, wrong libraries and unavailable views cannot jump to an unrelated collection',async()=>{
  for(const mode of ['removed','wrong-library','missing','filtered']){
   const api=load(),e=env();await api.start(e.Zotero);

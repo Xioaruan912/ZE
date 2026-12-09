@@ -1,10 +1,20 @@
 var ReadingColumns = (() => {
-  const branches = {
+  // Old tags used named branches. Keep those aliases so existing routes still load.
+  const LEGACY_BRANCHES = {
     ZJI2ABHV:'01保密寻址', BJED65AU:'02访问控制', J74UBEJE:'03谓词匹配',
     L6AU695F:'04匿名凭证', '5BIMGTFI':'05盲签令牌', '4MSVVQJY':'06广播撤销',
     X6W3F7R7:'07高效签名', KMCWDIWI:'08可信通信', UR76MGUS:'09证据留存',
     S2HU58UX:'10系统溯源', K57JIGUF:'90证明工具', '2VEFCB7H':'91格密码'
   };
+  const COLLECTION_KEY = /^[A-Z0-9]{8}$/;
+  const COLLECTION_BRANCH = /^分类([A-Z0-9]{8})$/;
+  const ORDER_TAG = /^阅读顺序-([^-]+)-(\d{2})-([^-]+)-(.+)$/;
+  const POSITION_TAG = /^阅读定位-([^-]+)-(.+)$/;
+
+  function branchFor(collectionKey) {
+    if (!COLLECTION_KEY.test(collectionKey)) return '';
+    return LEGACY_BRANCHES[collectionKey] ?? '分类' + collectionKey;
+  }
   function role(code,n) {
     switch(code) {
       case '01': return n<=5?'公钥加密基础':n===6?'主动攻击与CCA安全':n<=10?'身份加密与层级委派':'格加密平行分支';
@@ -23,13 +33,17 @@ var ReadingColumns = (() => {
     }
   }
   function display(tags,collectionKey) {
-    const branch=branches[collectionKey];
+    const branch=branchFor(collectionKey);
     if(!branch) return {order:'',position:''};
     const positionPrefix='阅读定位-'+branch+'-';
     const override=tags.map(tag=>typeof tag==='string'?tag:tag.tag).find(tag=>tag.startsWith(positionPrefix))?.slice(positionPrefix.length)||'';
     for(const tag of tags) {
-      const m=/^阅读顺序-([^-]+)-(\d{2})-([^-]+)-(.+)$/.exec(typeof tag==='string'?tag:tag.tag);
-      if(m && m[1]===branch) return {order:m[2],position:override||m[3]+' · '+role(branch.slice(0,2),Number(m[2]))};
+      const m=ORDER_TAG.exec(typeof tag==='string'?tag:tag.tag);
+      if (m && m[1] === branch) {
+        const defaultRole = role(branch.slice(0, 2), Number(m[2]));
+        const position = defaultRole ? m[3] + ' · ' + defaultRole : m[3] === '自定' ? '' : m[3];
+        return {order:m[2], position:override || position};
+      }
     }
     return {order:'',position:override};
   }
@@ -67,14 +81,14 @@ var ReadingColumns = (() => {
   }
   async function setOrder(item,collectionKey,input) {
     if(!canMarkRead(item)) throw new Error('只能为论文或独立 PDF 设置阅读顺序');
-    const branch=branches[collectionKey];
-    if(!branch) throw new Error('当前分类尚未配置阅读路线');
+    const branch=branchFor(collectionKey);
+    if(!branch) throw new Error('请选择一个分类');
     const raw=typeof input==='string'?input.trim():'invalid';
     if(raw && (!/^\d{1,2}$/.test(raw)||Number(raw)<1||Number(raw)>99)) throw new Error('阅读顺序请输入 01–99，留空可清除');
     const order=raw?raw.padStart(2,'0'):'';
     const previous=writes.get(item)||Promise.resolve();
     const task=previous.catch(()=>{}).then(async()=>{
-      const old=item.getTags().map(tag=>({...tag,match:/^阅读顺序-([^-]+)-(\d{2})-([^-]+)-(.+)$/.exec(tag.tag)})).filter(tag=>tag.match?.[1]===branch);
+      const old=item.getTags().map(tag=>({...tag,match:ORDER_TAG.exec(tag.tag)})).filter(tag=>tag.match?.[1]===branch);
       const first=old[0]?.match;
       const title=String(item.getField?.('title')||item.key||'文献').replace(/[\r\n]+/g,' ').trim().slice(0,80)||'文献';
       const next=order?'阅读顺序-'+branch+'-'+order+'-'+(first?first[3]:'自定')+'-'+(first?first[4]:title):'';
@@ -95,7 +109,7 @@ var ReadingColumns = (() => {
   }
   async function setPosition(item,collectionKey,input) {
     if(!canMarkRead(item))throw new Error('只能为论文或独立 PDF 设置分支定位');
-    const branch=branches[collectionKey];if(!branch)throw new Error('当前分类尚未配置阅读路线');
+    const branch=branchFor(collectionKey);if(!branch)throw new Error('请选择一个分类');
     if(typeof input!=='string'||/[\x00-\x1f\x7f]/.test(input)||input.trim().length>120)throw new Error('分支定位应为不超过 120 字符的单行内容');
     const text=input.trim(),prefix='阅读定位-'+branch+'-';
     const previous=writes.get(item)||Promise.resolve();
@@ -168,12 +182,31 @@ var ReadingColumns = (() => {
     return appendCellControl(span,checkbox,isFirst,doc);
   }
   function selected(win) {
-    try { return win.ZoteroPane.getSelectedCollection()?.key || ''; } catch {return '';}
+    try {
+      const pane = win.ZoteroPane;
+      if (typeof pane.getSelectedCollections === 'function') {
+        const collections = pane.getSelectedCollections();
+        return collections.length === 1 ? collections[0].key : '';
+      }
+      return pane.getSelectedCollection()?.key || '';
+    } catch { return ''; }
   }
   function routes(item) {
     if(!canMarkRead(item))return [];
     const tags=item.getTags();
-    return Object.entries(branches).map(([collectionKey,branch])=>({collectionKey,branch,...display(tags,collectionKey)})).filter(row=>row.order||row.position);
+    const matches = new Set();
+    for (const {tag} of tags) {
+      const branch = (ORDER_TAG.exec(tag) || POSITION_TAG.exec(tag))?.[1];
+      if (branch) matches.add(branch);
+    }
+    const collectionKeys = new Set(Object.keys(LEGACY_BRANCHES).filter(key => matches.has(LEGACY_BRANCHES[key])));
+    for (const branch of matches) {
+      const key = COLLECTION_BRANCH.exec(branch)?.[1];
+      if (key) collectionKeys.add(key);
+    }
+    return Array.from(collectionKeys, collectionKey => ({
+      collectionKey, branch:branchFor(collectionKey), ...display(tags,collectionKey)
+    })).filter(row=>row.order||row.position);
   }
   function routeCollection(item,key) {
     const collection=zotero.Collections?.getByLibraryAndKey(item.libraryID,key);
@@ -212,8 +245,9 @@ var ReadingColumns = (() => {
     if(!state.button)return;
     state.button.textContent=state.editing?'完成编辑':'编辑';
     state.button.setAttribute('aria-pressed',String(state.editing));
-    state.button.disabled=state.toggling||state.busy||!branches[selected(win)];
-    state.button.title=branches[selected(win)]?'统一编辑阅读顺序与分支定位；Enter 或失焦保存，Esc 取消当前输入':'当前分类尚未配置阅读路线';
+    const hasCollection = Boolean(branchFor(selected(win)));
+    state.button.disabled=state.toggling||state.busy||!hasCollection;
+    state.button.title=hasCollection?'统一编辑阅读顺序与分支定位；Enter 或失焦保存，Esc 取消当前输入':'请选择一个文献分类';
   }
   async function flushEditor(state) {
     await state.activeEditor?.save();
@@ -227,7 +261,7 @@ var ReadingColumns = (() => {
     button.id='ze-reader-edit-routes';button.type='button';button.setAttribute('aria-label','统一编辑阅读顺序与分支定位');
     Object.assign(button.style,{font:'inherit',color:'inherit',background:'transparent',border:'1px solid GrayText',borderRadius:'4px',padding:'3px 8px',margin:'0 6px',whiteSpace:'nowrap',cursor:'pointer'});
     const toggle=async()=>{
-      if(state.disposed||state.toggling||state.busy||!branches[selected(win)])return;
+      if(state.disposed||state.toggling||state.busy||!branchFor(selected(win)))return;
       state.toggling=true;updateEditButton(win,state);
       try {
         await flushEditor(state);if(state.disposed)return;
@@ -244,7 +278,7 @@ var ReadingColumns = (() => {
   function renderRouteCell(name,index,data,column,isFirst,doc) {
     const span=doc.createElement('span');span.className='cell '+(column.className||'');
     const win=doc.defaultView,item=win.ZoteroPane?.itemsView?.getRow(index)?.ref,collectionKey=selected(win),state=windows.get(win);
-    if(!canMarkRead(item)||!branches[collectionKey]){span.textContent=item?value(item,win)[name]:data;return span;}
+    if(!canMarkRead(item)||!branchFor(collectionKey)){span.textContent=item?value(item,win)[name]:data;return span;}
     Object.assign(span.style,{display:'flex',alignItems:'center'});
     const isOrder=name==='order',label=isOrder?'阅读顺序':'分支定位';
     const editor=doc.createElement('span'),text=doc.createElement('span');

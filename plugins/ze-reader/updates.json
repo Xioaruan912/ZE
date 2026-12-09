@@ -3,9 +3,9 @@
     "reading-route-columns@local.example": {
       "updates": [
         {
-          "version": "0.6.1",
-          "update_link": "https://github.com/Xioaruan912/ZE/releases/download/ze-reader-v0.6.1/ze-reader.xpi",
-          "update_hash": "sha256:85acfee732f4ad17302b1d25eafbc1ec6e794b4e3405dffef805e7d483253802",
+          "version": "0.7.0",
+          "update_link": "https://github.com/Xioaruan912/ZE/releases/download/ze-reader-v0.7.0/ze-reader.xpi",
+          "update_hash": "sha256:ac7cb596bbf48b7c1d254a957178f404d4cc1ae1a20d07f71c72bdc851b18cb8",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0",
